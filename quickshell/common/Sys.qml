@@ -172,4 +172,14 @@ Item {
             onStreamFinished: root.updateCount = Number(pacmanOut.text.trim())
         }
     }
+
+    // `qs ipc call updates refresh` re-checks now; the arch-update click
+    // runs it after the update finishes, so the chip doesn't wait 15 minutes
+    IpcHandler {
+        target: "updates"
+
+        function refresh(): void {
+            if (!pacman.running) pacman.running = true;
+        }
+    }
 }

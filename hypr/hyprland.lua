@@ -4,7 +4,7 @@ local mod = "SUPER"
 local smod = "SUPER + SHIFT"
 local altkey = "ALT"
 
-local termcmd = "alacritty"
+local termcmd = "celeritas"
 
 local tag_border_focused = "rgba(FF59F9ff)"
 local tag_border_normal = "rgba(434C5Eff)"
@@ -32,21 +32,28 @@ hl.on(
     "hyprland.start", function()
         -- the bar, notifications and tray applets
         hl.exec_cmd("qs")
-        -- KDE polkit agent, the KDE wallet
-        hl.exec_cmd(
-            "dex /etc/xdg/autostart/polkit-kde-authentication-agent-1.desktop"
-        )
-        hl.exec_cmd("/usr/lib/pam_kwallet_init")
-        hl.exec_cmd("kwalletd6")
+        -- polkit agent for privilege prompts
+        hl.exec_cmd("hyprpolkitagent")
+        -- gnome-keyring is the Secret Service keyring (started by the session, not here)
         hl.exec_cmd("nm-applet")
         hl.exec_cmd("blueman-applet")
         hl.exec_cmd("volctl")
         hl.exec_cmd("ckb-next --background")
         -- CachyOS update notifier, in the tray the bar shows
-        hl.exec_cmd("arch-update --tray")
+        -- waits for the bar's tray to be up, or the icon is never added
+        hl.exec_cmd("sh -c 'sleep 5; exec arch-update --tray'")
         -- the wallpaper, as river's autostart does
         hl.exec_cmd(
             "swaybg -i /usr/share/wallpapers/cachyos-wallpapers/cachygalaxy99.jpg -m fill"
+        )
+        -- the scratchpads, started hidden if they aren't running (see the scratchpad keys below)
+        hl.exec_cmd(
+            "sh $HOME/.config/hypr/scratchpad.sh --ensure scratchpad_terminal 90 " ..
+                "celeritas --title=scratchpad_terminal --class=scratchpad_terminal,scratchpad_terminal"
+        )
+        hl.exec_cmd(
+            "sh $HOME/.config/hypr/scratchpad.sh --ensure scratchpad_btop 91 " ..
+                "celeritas --title=scratchpad_btop --class=scratchpad_btop,scratchpad_btop -e btop"
         )
     end
 )
@@ -57,6 +64,19 @@ hl.on(
 
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
+hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+-- user programs (celeritas, ...) installed in ~/.local/bin, as fish's PATH has them
+-- Put ~/.local/bin first, once: drop any copies already in PATH, then prepend it.
+local local_bin = os.getenv("HOME") .. "/.local/bin"
+local seen, dirs = {}, { local_bin }
+seen[local_bin] = true
+for dir in os.getenv("PATH"):gmatch("[^:]+") do
+    if not seen[dir] then
+        seen[dir] = true
+        dirs[#dirs + 1] = dir
+    end
+end
+hl.env("PATH", table.concat(dirs, ":"))
 
 -----------------------
 ---- LOOK AND FEEL ----
@@ -107,7 +127,7 @@ hl.config(
             -- a terminal is replaced by the GUI app it launched, and comes back
             -- when that app exits (window swallowing)
             enable_swallow = true,
-            swallow_regex = "^(Alacritty)$",
+            swallow_regex = "^(Celeritas)$",
             swallow_exception_regex = "^(scratchpad_.*)$",
         },
     }
@@ -137,7 +157,7 @@ hl.config(
 -- Colors and font follow Quickshell's Config.qml. The minimize button sends
 -- the window to the dock (see Super+n and dock/Dock.qml).
 -- The plugin has to load before its config keys exist.
-hl.plugin.load("/var/cache/hyprpm/wayne/hyprland-plugins/hyprbars.so")
+hl.plugin.load("/home/wayne/.local/share/hyprbars/hyprbars-f2747de.so")
 
 hl.config(
     {
@@ -180,8 +200,18 @@ local title_bars_shown = true
 hl.bind(
     mod .. " + t", function()
         title_bars_shown = not title_bars_shown
-        hl.config({ plugin = { hyprbars = { enabled = title_bars_shown } } })
-    end, { description = "Toggle title bars" }
+        hl.config(
+            {
+                plugin = {
+                    hyprbars = {
+                        enabled = title_bars_shown,
+                    },
+                },
+            }
+        )
+    end, {
+        description = "Toggle title bars",
+    }
 )
 
 ---------------------
@@ -191,10 +221,20 @@ hl.bind(
 -- Each layout in the cycle. scrolling is left out. "|M|" is
 -- the centered master: the master layout with its master area in the middle.
 local layout_cycle = {
-    { layout = "master", orientation = "left" },
-    { layout = "dwindle" },
-    { layout = "monocle" },
-    { layout = "master", orientation = "center" },
+    {
+        layout = "master",
+        orientation = "left",
+    },
+    {
+        layout = "dwindle",
+    },
+    {
+        layout = "monocle",
+    },
+    {
+        layout = "master",
+        orientation = "center",
+    },
 }
 
 local function toggle_layout()
@@ -202,7 +242,8 @@ local function toggle_layout()
     local orientation = hl.get_config("master.orientation") or "left"
     local index = 0
     for i, entry in ipairs(layout_cycle) do
-        if entry.layout == current and (entry.orientation or "left") == orientation then
+        if entry.layout == current and (entry.orientation or "left") ==
+            orientation then
             index = i
             break
         end
@@ -226,13 +267,23 @@ bar_toggle_layout = toggle_layout
 -- Gaps: "h" is the top and bottom gap, "v" the left and right.
 -- Each press changes them by gap_step pixels.
 local gap_step = 1
-local gaps = { in_h = 10, in_v = 10, out_h = 10, out_v = 10 }
+local gaps = {
+    in_h = 10,
+    in_v = 10,
+    out_h = 10,
+    out_v = 10,
+}
 local gaps_on = true
 
 local function apply_gaps()
     local f = gaps_on and 1 or 0
     local function sides(h, v)
-        return { top = h * f, right = v * f, bottom = h * f, left = v * f }
+        return {
+            top = h * f,
+            right = v * f,
+            bottom = h * f,
+            left = v * f,
+        }
     end
     hl.config(
         {
@@ -259,13 +310,26 @@ local function toggle_gaps()
 end
 
 local function reset_gaps()
-    gaps = { in_h = 10, in_v = 10, out_h = 10, out_v = 10 }
+    gaps = {
+        in_h = 10,
+        in_v = 10,
+        out_h = 10,
+        out_v = 10,
+    }
     gaps_on = true
     apply_gaps()
 end
 
-local all_gaps = { "in_h", "in_v", "out_h", "out_v" }
-local inner_gaps = { "in_h", "in_v" }
+local all_gaps = {
+    "in_h",
+    "in_v",
+    "out_h",
+    "out_v",
+}
+local inner_gaps = {
+    "in_h",
+    "in_v",
+}
 
 -- Layout messages only exist for some layouts. Sending master's message in
 -- scrolling raises "no such layoutmsg", so each key sends the message for the
@@ -280,28 +344,125 @@ local function layout_key(by_layout)
 end
 
 -- focus / stack (master and scrolling)
-hl.bind(mod .. " + j", layout_key({ master = "cyclenext", scrolling = "focus r" }), { description = "Focus next window" })
-hl.bind(mod .. " + k", layout_key({ master = "cycleprev", scrolling = "focus l" }), { description = "Focus previous window" })
-hl.bind(mod .. " + Tab", layout_key({ master = "cyclenext", scrolling = "focus r" }), { description = "Focus next window" })
-hl.bind(smod .. " + j", layout_key({ master = "swapnext", scrolling = "swapcol r" }), { description = "Swap with next window" })
-hl.bind(smod .. " + k", layout_key({ master = "swapprev", scrolling = "swapcol l" }), { description = "Swap with previous window" })
-hl.bind(smod .. " + q", hl.dsp.window.close(), { description = "Close window" })
+hl.bind(
+    mod .. " + j", layout_key(
+        {
+            master = "cyclenext",
+            scrolling = "focus r",
+        }
+    ), {
+        description = "Focus next window",
+    }
+)
+hl.bind(
+    mod .. " + k", layout_key(
+        {
+            master = "cycleprev",
+            scrolling = "focus l",
+        }
+    ), {
+        description = "Focus previous window",
+    }
+)
+hl.bind(
+    mod .. " + Tab", layout_key(
+        {
+            master = "cyclenext",
+            scrolling = "focus r",
+        }
+    ), {
+        description = "Focus next window",
+    }
+)
+hl.bind(
+    smod .. " + j", layout_key(
+        {
+            master = "swapnext",
+            scrolling = "swapcol r",
+        }
+    ), {
+        description = "Swap with next window",
+    }
+)
+hl.bind(
+    smod .. " + k", layout_key(
+        {
+            master = "swapprev",
+            scrolling = "swapcol l",
+        }
+    ), {
+        description = "Swap with previous window",
+    }
+)
+hl.bind(
+    smod .. " + q", hl.dsp.window.close(), {
+        description = "Close window",
+    }
+)
 hl.bind(
     smod .. " + space", hl.dsp.window.float(
         {
             action = "toggle",
         }
-    ), { description = "Toggle floating" }
+    ), {
+        description = "Toggle floating",
+    }
 )
 
 -- layout / mfact / nmaster
-hl.bind(mod .. " + space", toggle_layout, { description = "Cycle layout" })
-hl.bind(mod .. " + ctrl + comma", toggle_layout, { description = "Cycle layout" })
-hl.bind(mod .. " + ctrl + period", toggle_layout, { description = "Cycle layout" })
-hl.bind(mod .. " + h", layout_key({ master = "mfact -0.05", scrolling = "colresize -conf" }), { description = "Shrink master or column" })
-hl.bind(mod .. " + l", layout_key({ master = "mfact +0.05", scrolling = "colresize +conf" }), { description = "Grow master or column" })
-hl.bind(mod .. " + i", layout_key({ master = "addmaster" }), { description = "Add window to master area" })
-hl.bind(mod .. " + u", layout_key({ master = "removemaster" }), { description = "Remove window from master area" })
+hl.bind(
+    mod .. " + space", toggle_layout, {
+        description = "Cycle layout",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + comma", toggle_layout, {
+        description = "Cycle layout",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + period", toggle_layout, {
+        description = "Cycle layout",
+    }
+)
+hl.bind(
+    mod .. " + h", layout_key(
+        {
+            master = "mfact -0.05",
+            scrolling = "colresize -conf",
+        }
+    ), {
+        description = "Shrink master or column",
+    }
+)
+hl.bind(
+    mod .. " + l", layout_key(
+        {
+            master = "mfact +0.05",
+            scrolling = "colresize +conf",
+        }
+    ), {
+        description = "Grow master or column",
+    }
+)
+hl.bind(
+    mod .. " + i", layout_key(
+        {
+            master = "addmaster",
+        }
+    ), {
+        description = "Add window to master area",
+    }
+)
+hl.bind(
+    mod .. " + u", layout_key(
+        {
+            master = "removemaster",
+        }
+    ), {
+        description = "Remove window from master area",
+    }
+)
 
 -- the window's share of its column (cfact), as a resize
 hl.bind(
@@ -311,7 +472,9 @@ hl.bind(
             y = 0,
             relative = true,
         }
-    ), { description = "Shrink window width" }
+    ), {
+        description = "Shrink window width",
+    }
 )
 hl.bind(
     smod .. " + l", hl.dsp.window.resize(
@@ -320,17 +483,45 @@ hl.bind(
             y = 0,
             relative = true,
         }
-    ), { description = "Grow window width" }
+    ), {
+        description = "Grow window width",
+    }
 )
 
 -- gaps: Shift+Super+U grows all gaps and Shift+Super+I grows the inner ones;
 -- Super+Ctrl+Shift+U and Super+Ctrl+Shift+I shrink them again
-hl.bind(mod .. " + g", toggle_gaps, { description = "Toggle gaps" })
-hl.bind(smod .. " + u", function() adjust_gaps(all_gaps, gap_step) end, { description = "Grow all gaps" })
-hl.bind(mod .. " + ctrl + shift + u", function() adjust_gaps(all_gaps, -gap_step) end, { description = "Shrink all gaps" })
-hl.bind(smod .. " + i", function() adjust_gaps(inner_gaps, gap_step) end, { description = "Grow inner gaps" })
-hl.bind(mod .. " + ctrl + shift + i", function() adjust_gaps(inner_gaps, -gap_step) end, { description = "Shrink inner gaps" })
-hl.bind(mod .. " + ctrl + shift + d", reset_gaps, { description = "Reset gaps" })
+hl.bind(
+    mod .. " + g", toggle_gaps, {
+        description = "Toggle gaps",
+    }
+)
+hl.bind(
+    smod .. " + u", function() adjust_gaps(all_gaps, gap_step) end, {
+        description = "Grow all gaps",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + shift + u",
+    function() adjust_gaps(all_gaps, -gap_step) end, {
+        description = "Shrink all gaps",
+    }
+)
+hl.bind(
+    smod .. " + i", function() adjust_gaps(inner_gaps, gap_step) end, {
+        description = "Grow inner gaps",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + shift + i",
+    function() adjust_gaps(inner_gaps, -gap_step) end, {
+        description = "Shrink inner gaps",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + shift + d", reset_gaps, {
+        description = "Reset gaps",
+    }
+)
 
 -- screens / monitors
 hl.bind(
@@ -338,42 +529,54 @@ hl.bind(
         {
             monitor = "+1",
         }
-    ), { description = "Focus next monitor" }
+    ), {
+        description = "Focus next monitor",
+    }
 )
 hl.bind(
     mod .. " + bracketleft", hl.dsp.focus(
         {
             monitor = "-1",
         }
-    ), { description = "Focus previous monitor" }
+    ), {
+        description = "Focus previous monitor",
+    }
 )
 hl.bind(
     mod .. " + period", hl.dsp.focus(
         {
             monitor = "+1",
         }
-    ), { description = "Focus next monitor" }
+    ), {
+        description = "Focus next monitor",
+    }
 )
 hl.bind(
     mod .. " + comma", hl.dsp.focus(
         {
             monitor = "-1",
         }
-    ), { description = "Focus previous monitor" }
+    ), {
+        description = "Focus previous monitor",
+    }
 )
 hl.bind(
     smod .. " + comma", hl.dsp.window.move(
         {
             monitor = "-1",
         }
-    ), { description = "Move window to previous monitor" }
+    ), {
+        description = "Move window to previous monitor",
+    }
 )
 hl.bind(
     smod .. " + period", hl.dsp.window.move(
         {
             monitor = "+1",
         }
-    ), { description = "Move window to next monitor" }
+    ), {
+        description = "Move window to next monitor",
+    }
 )
 
 -- tags: Super+N views workspace N, Super+Shift+N moves the window there
@@ -397,14 +600,18 @@ for i, key in ipairs(
             {
                 workspace = i,
             }
-        ), { description = "Go to tag " .. i }
+        ), {
+            description = "Go to tag " .. i,
+        }
     )
     hl.bind(
         smod .. " + " .. key, hl.dsp.window.move(
             {
                 workspace = i,
             }
-        ), { description = "Move window to tag " .. i }
+        ), {
+            description = "Move window to tag " .. i,
+        }
     )
     hl.bind(
         mod .. " + ALT + " .. key, hl.dsp.window.move(
@@ -412,7 +619,9 @@ for i, key in ipairs(
                 workspace = i,
                 follow = false,
             }
-        ), { description = "Send window to tag " .. i .. " without following" }
+        ), {
+            description = "Send window to tag " .. i .. " without following",
+        }
     )
 end
 
@@ -421,26 +630,31 @@ end
 -- around it stay clickable. scratchpad.sh does the moving; it also starts the
 -- scratchpad if it isn't running, so toggling always shows one.
 local function toggle_scratchpad(class, hidden, cmd)
-    hl.exec_cmd("sh $HOME/.config/hypr/scratchpad.sh " .. class .. " " .. hidden .. " " .. cmd)
+    hl.exec_cmd(
+        "sh $HOME/.config/hypr/scratchpad.sh " .. class .. " " .. hidden .. " " ..
+            cmd
+    )
 end
 
 hl.bind(
     altkey .. " + Return", function()
         toggle_scratchpad(
-            "scratchpad_terminal",
-            90,
-            "alacritty --title=scratchpad_terminal --class=scratchpad_terminal,scratchpad_terminal"
+            "scratchpad_terminal", 90,
+            "celeritas --title=scratchpad_terminal --class=scratchpad_terminal,scratchpad_terminal"
         )
-    end, { description = "Toggle terminal scratchpad" }
+    end, {
+        description = "Toggle terminal scratchpad",
+    }
 )
 hl.bind(
     altkey .. " + b", function()
         toggle_scratchpad(
-            "scratchpad_btop",
-            91,
-            "alacritty --class=scratchpad_btop,scratchpad_btop -e btop"
+            "scratchpad_btop", 91,
+            "celeritas --title=scratchpad_btop --class=scratchpad_btop,scratchpad_btop -e btop"
         )
-    end, { description = "Toggle btop scratchpad" }
+    end, {
+        description = "Toggle btop scratchpad",
+    }
 )
 
 -- Minimize, Super+n: the focused window moves to the hidden workspace 98,
@@ -448,29 +662,106 @@ hl.bind(
 -- it back to the workspace you're on. Keep the number in step with
 -- Config.minimizedWorkspace in Quickshell.
 local minimized_ws = 98
-hl.bind(mod .. " + n", hl.dsp.window.move({ workspace = minimized_ws, follow = false }), { description = "Minimize window to dock" })
+hl.bind(
+    mod .. " + n", hl.dsp.window.move(
+        {
+            workspace = minimized_ws,
+            follow = false,
+        }
+    ), {
+        description = "Minimize window to dock",
+    }
+)
 
 -- spawns
-hl.bind(mod .. " + Return", hl.dsp.exec_cmd(termcmd), { description = "Open terminal" })
-hl.bind(smod .. " + Return", hl.dsp.exec_cmd("dolphin"), { description = "Open file manager" })
-hl.bind(mod .. " + m", hl.dsp.exec_cmd("qs ipc call apps toggle"), { description = "App menu" })
-hl.bind(mod .. " + F1", hl.dsp.exec_cmd("qs ipc call clipboard toggle"), { description = "Clipboard history" })
-hl.bind(smod .. " + e", hl.dsp.exec_cmd("qs ipc call power toggle"), { description = "Power menu" })
-hl.bind(mod .. " + ctrl + h", hl.dsp.exec_cmd("virtualbox"), { description = "Open VirtualBox" })
-hl.bind(mod .. " + ctrl + b", hl.dsp.exec_cmd("google-chrome-stable"), { description = "Open Chrome" })
-hl.bind(mod .. " + ctrl + e", hl.dsp.exec_cmd("code"), { description = "Open VS Code" })
-hl.bind(mod .. " + ctrl + d", hl.dsp.exec_cmd("discord"), { description = "Open Discord" })
-hl.bind(mod .. " + ctrl + p", hl.dsp.exec_cmd("pkgbrowser"), { description = "Open package browser" })
-hl.bind(mod .. " + ALT + p", hl.dsp.exec_cmd("piper"), { description = "Open Piper" })
-hl.bind(mod .. " + ALT + s", hl.dsp.exec_cmd("steam"), { description = "Open Steam" })
-hl.bind(mod .. " + ALT + m", hl.dsp.exec_cmd("minecraft-launcher"), { description = "Open Minecraft launcher" })
-hl.bind(mod .. " + ALT + r", hl.dsp.exec_cmd("jagex-launcher"), { description = "Open Jagex launcher" })
+hl.bind(
+    mod .. " + Return", hl.dsp.exec_cmd(termcmd), {
+        description = "Open terminal",
+    }
+)
+hl.bind(
+    smod .. " + Return", hl.dsp.exec_cmd("pcmanfm-qt"), {
+        description = "Open file manager",
+    }
+)
+hl.bind(
+    mod .. " + m", hl.dsp.exec_cmd("qs ipc call apps toggle"), {
+        description = "App menu",
+    }
+)
+hl.bind(
+    mod .. " + F1", hl.dsp.exec_cmd("qs ipc call clipboard toggle"), {
+        description = "Clipboard history",
+    }
+)
+hl.bind(
+    smod .. " + e", hl.dsp.exec_cmd("qs ipc call power toggle"), {
+        description = "Power menu",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + h", hl.dsp.exec_cmd("virtualbox"), {
+        description = "Open VirtualBox",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + b", hl.dsp.exec_cmd("google-chrome-stable"), {
+        description = "Open Chrome",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + e", hl.dsp.exec_cmd("code"), {
+        description = "Open VS Code",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + d", hl.dsp.exec_cmd("discord"), {
+        description = "Open Discord",
+    }
+)
+hl.bind(
+    mod .. " + ctrl + p", hl.dsp.exec_cmd("pkgbrowser"), {
+        description = "Open package browser",
+    }
+)
+hl.bind(
+    mod .. " + ALT + p", hl.dsp.exec_cmd("piper"), {
+        description = "Open Piper",
+    }
+)
+hl.bind(
+    mod .. " + ALT + s", hl.dsp.exec_cmd("steam"), {
+        description = "Open Steam",
+    }
+)
+hl.bind(
+    mod .. " + ALT + m", hl.dsp.exec_cmd("minecraft-launcher"), {
+        description = "Open Minecraft launcher",
+    }
+)
+hl.bind(
+    mod .. " + ALT + r", hl.dsp.exec_cmd("jagex-launcher"), {
+        description = "Open Jagex launcher",
+    }
+)
 
 -- screenshots are Quickshell's (screenshot/Screenshot.qml), saved to
 -- ~/Pictures/Screenshots and copied to the clipboard
-hl.bind("Print", hl.dsp.exec_cmd("qs ipc call screenshot region"), { description = "Screenshot a region" })
-hl.bind("ctrl + Print", hl.dsp.exec_cmd("qs ipc call screenshot full"), { description = "Screenshot the screen" })
-hl.bind(mod .. " + Print", hl.dsp.exec_cmd("qs ipc call screenshot window"), { description = "Screenshot a window" })
+hl.bind(
+    "Print", hl.dsp.exec_cmd("qs ipc call screenshot region"), {
+        description = "Screenshot a region",
+    }
+)
+hl.bind(
+    "ctrl + Print", hl.dsp.exec_cmd("qs ipc call screenshot full"), {
+        description = "Screenshot the screen",
+    }
+)
+hl.bind(
+    mod .. " + Print", hl.dsp.exec_cmd("qs ipc call screenshot window"), {
+        description = "Screenshot a window",
+    }
+)
 
 -- media keys
 hl.bind(
@@ -537,12 +828,28 @@ hl.bind(
 )
 
 -- the bar (Quickshell): toggle it, and the hotkeys popup
-hl.bind(mod .. " + b", hl.dsp.exec_cmd("qs ipc call bar toggle"), { description = "Toggle top bar" })
-hl.bind(mod .. " + w", hl.dsp.exec_cmd("qs ipc call tags toggle"), { description = "Hide or show empty tags" })
-hl.bind(mod .. " + slash", hl.dsp.exec_cmd("qs ipc call hotkeys toggle"), { description = "Show this hotkeys list" })
+hl.bind(
+    mod .. " + b", hl.dsp.exec_cmd("qs ipc call bar toggle"), {
+        description = "Toggle top bar",
+    }
+)
+hl.bind(
+    mod .. " + w", hl.dsp.exec_cmd("qs ipc call tags toggle"), {
+        description = "Hide or show empty tags",
+    }
+)
+hl.bind(
+    mod .. " + slash", hl.dsp.exec_cmd("qs ipc call hotkeys toggle"), {
+        description = "Show this hotkeys list",
+    }
+)
 
 -- session: quit, and restart (reloads this file; windows survive)
-hl.bind(smod .. " + r", hl.dsp.exit(), { description = "Quit Hyprland" })
+hl.bind(
+    smod .. " + r", hl.dsp.exit(), {
+        description = "Quit Hyprland",
+    }
+)
 -- Ctrl+Alt+R moves open windows to their tags, restarts the Quickshell bar
 -- and reloads this file, so edits take effect. Open windows survive.
 hl.bind(
@@ -550,7 +857,9 @@ hl.bind(
         place_windows()
         hl.exec_cmd("sh -c 'pkill -x qs; sleep 0.5; setsid qs'")
         hl.dispatch(hl.dsp.reload_config())
-    end, { description = "Reload config and restart shell" }
+    end, {
+        description = "Reload config and restart shell",
+    }
 )
 
 -- mouse: Super + drag moves, Super + right drag resizes, Super + middle
@@ -572,7 +881,9 @@ hl.bind(
         {
             action = "toggle",
         }
-    ), { description = "Toggle floating with mouse" }
+    ), {
+        description = "Toggle floating with mouse",
+    }
 )
 
 ----------------------------
@@ -594,7 +905,7 @@ hl.window_rule(
 tag_rules = {
     {
         classes = {
-            "Alacritty",
+            "Celeritas",
         },
         tag = 1,
     },
@@ -613,7 +924,7 @@ tag_rules = {
     },
     {
         classes = {
-            "org.kde.dolphin",
+            "pcmanfm-qt",
         },
         tag = 3,
     },

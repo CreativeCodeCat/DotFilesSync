@@ -3,9 +3,17 @@
 # behind it stay clickable. The scratchpad lives on a hidden workspace; showing
 # it moves it to the workspace you're on and focuses it, and hiding moves it back.
 #
-#   scratchpad.sh CLASS HIDDEN_WORKSPACE COMMAND...
+#   scratchpad.sh [--ensure] CLASS HIDDEN_WORKSPACE COMMAND...
 #
 # If no window of CLASS exists, COMMAND starts one and it's shown once mapped.
+# With --ensure, the scratchpad is only started if it isn't running, and is left
+# on its hidden workspace (used at login so the scratchpads always exist).
+
+ensure=
+if [ "$1" = "--ensure" ]; then
+    ensure=1
+    shift
+fi
 
 class=$1
 hidden=$2
@@ -29,6 +37,9 @@ if [ -z "$addr" ]; then
     done
     [ -z "$addr" ] && exit 1
 fi
+
+# The window rule already put a new window on its hidden workspace.
+[ -n "$ensure" ] && exit 0
 
 active=$(hyprctl activeworkspace -j | jq -r '.id')
 ws=$(hyprctl clients -j | jq -r --arg a "$addr" \

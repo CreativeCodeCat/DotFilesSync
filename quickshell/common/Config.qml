@@ -79,7 +79,7 @@ QtObject {
     // Shell commands run by `sh -c` when a segment's chips are clicked.
     readonly property var clicks: ({
         updates: {
-            left: "${TERMINAL:-alacritty} -e arch-update"
+            left: "${TERMINAL:-alacritty} -e sh -c 'arch-update; qs ipc call updates refresh'"
         },
         volume: {
             left: "pavucontrol",
